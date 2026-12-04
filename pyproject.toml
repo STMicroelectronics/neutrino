@@ -1,0 +1,194 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel", "Cython"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "neutrino"
+version = "1.1.5"
+description = "Neural network quantization library with QAT, PTQ, and ONNX export support"
+authors = [
+    { name = "STMicroelectronics" }
+]
+maintainers = [
+    { name = "STMicroelectronics AI Team" }
+]
+license = { file = "LICENSE.md" }
+readme = "README.md"
+requires-python = ">=3.10"
+keywords = [
+    "quantization",
+    "deep-learning",
+    "pytorch",
+    "onnx",
+    "qat",
+    "ptq",
+    "neural-network",
+    "model-compression",
+    "edge-ai",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: BSD License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+]
+dependencies = [
+    "torch>=2.0.0",
+    "numpy>=1.26.4",
+    "matplotlib==3.10.8",
+    "easydict==1.13",
+    "ordered-set>=4.1.0",
+    "PyYAML==6.0.3",
+    "scipy>=1.15.0",
+    "onnx>=1.16.1,<2.0.0",
+    "tqdm>=4.67.3",
+]
+
+[project.optional-dependencies]
+cpu = [
+    "onnxruntime>=1.20.0,<2.0.0",
+]
+gpu = [
+    "onnxruntime-gpu==1.20.2",
+]
+dev = [
+    "pytest>=7.0.0",
+    "pytest-cov>=4.0.0",
+    "pytest-timeout>=2.0.0",
+    "coverage>=7.0.0",
+    "black>=23.0.0",
+    "isort>=5.12.0",
+    "flake8>=6.0.0",
+    "pylint>=2.17.0",
+    "mypy>=1.0.0",
+    "pre-commit>=3.0.0",
+]
+docs = [
+    "sphinx>=6.0.0",
+    "sphinx-rtd-theme>=1.2.0",
+    "myst-parser>=1.0.0",
+    "sphinx-autodoc-typehints>=1.23.0",
+]
+timm = [
+    "timm>=0.9.0",
+]
+ultralytics = [
+    "ultralytics>=8.0.0",
+]
+all = [
+    "neutrino[cpu,dev,docs,timm,ultralytics]",
+]
+
+[project.urls]
+Homepage = "https://github.com/STMicroelectronics/neutrino"
+Documentation = "https://github.com/STMicroelectronics/neutrino#readme"
+Repository = "https://github.com/STMicroelectronics/neutrino.git"
+Issues = "https://github.com/STMicroelectronics/neutrino/issues"
+Changelog = "https://github.com/STMicroelectronics/neutrino/blob/main/CHANGELOG.md"
+
+#[tool.setuptools.packages.find]
+#where = ["."]
+#include = ["neutrino*"]
+#exclude = ["tests*", "examples*", "docs*", "build*"]
+
+[tool.setuptools.package-data]
+neutrino = ["py.typed"]
+
+# ==============================================================================
+# TOOL CONFIGURATIONS
+# ==============================================================================
+
+[tool.black]
+line-length = 120
+target-version = ['py310', 'py311', 'py312']
+include = '\.pyi?$'
+exclude = '''
+/(
+    \.git
+  | \.venv
+  | venv
+  | build
+  | dist
+  | \.eggs
+  | .*\.egg-info
+  | __pycache__
+)/
+'''
+
+[tool.isort]
+profile = "black"
+line_length = 120
+skip_gitignore = true
+known_first_party = ["neutrino"]
+sections = ["FUTURE", "STDLIB", "THIRDPARTY", "FIRSTPARTY", "LOCALFOLDER"]
+
+[tool.pylint.main]
+ignore = ["tests", "docs", "build", "dist"]
+max-line-length = 120
+disable = [
+    "C0114",  # missing-module-docstring
+    "C0115",  # missing-class-docstring  
+    "C0116",  # missing-function-docstring
+    "R0903",  # too-few-public-methods
+    "R0913",  # too-many-arguments
+    "R0914",  # too-many-locals
+    "W0511",  # fixme/todo
+]
+
+[tool.mypy]
+python_version = "3.10"
+warn_return_any = true
+warn_unused_configs = true
+ignore_missing_imports = true
+exclude = [
+    "build",
+    "dist",
+    "venv",
+    "tests",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py", "*_test.py"]
+python_functions = ["test_*"]
+addopts = "-v --tb=short"
+filterwarnings = [
+    "ignore::DeprecationWarning",
+    "ignore::UserWarning",
+]
+markers = [
+    "unit: Unit tests (fast, isolated)",
+    "integration: Integration tests (may be slower)",
+    "slow: Slow tests (skip with -m 'not slow')",
+    "gpu: Tests requiring GPU",
+]
+
+[tool.coverage.run]
+source = ["neutrino"]
+branch = true
+omit = [
+    "*/tests/*",
+    "*/__pycache__/*",
+]
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "def __repr__",
+    "def __str__",
+    "raise NotImplementedError",
+    "raise AssertionError",
+    "if __name__ == .__main__.:",
+    "if TYPE_CHECKING:",
+    "@abstractmethod",
+]
+fail_under = "${COVERAGE_MIN-82}"
+
+show_missing = true
