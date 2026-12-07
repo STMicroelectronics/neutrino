@@ -1,6 +1,6 @@
 # Neutrino
 
-## Neural network quantization library for edge AI
+## Neural network quantization library for edge AI - XYZ
 
 **Version:** 2.0.0
 **License:** See the [LICENSE](LICENSE.md)
