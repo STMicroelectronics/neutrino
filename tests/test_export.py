@@ -631,6 +631,32 @@ class TestLayerMapLoading:
         assert overrides["weight"] == [{"quant_type": "QInt4", "axis": 0}]
 
     @pytest.mark.unit
+    def test_skip_override_nodes_get_no_override(self):
+        import onnx
+        from onnx import TensorProto, helper, numpy_helper
+        from neutrino.export.get_override_config import get_override_config_dict
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            model_path = os.path.join(tmpdir, "model.onnx")
+            weights = [numpy_helper.from_array(np.ones((4, 4), dtype=np.float32), name=f"w{i}") for i in (1, 2)]
+            graph = helper.make_graph(
+                [
+                    helper.make_node("MatMul", ["x", "w1"], ["h"], name="kept"),
+                    helper.make_node("MatMul", ["h", "w2"], ["out"], name="skipped"),
+                ],
+                "skip_test",
+                [helper.make_tensor_value_info("x", TensorProto.FLOAT, [4, 4])],
+                [helper.make_tensor_value_info("out", TensorProto.FLOAT, [4, 4])],
+                weights,
+            )
+            onnx.save(helper.make_model(graph), model_path)
+            overrides = get_override_config_dict(
+                model_path, None, w_quant_bits=8, skip_override_nodes=["skipped"])
+
+        assert "w1" in overrides
+        assert "w2" not in overrides
+
+    @pytest.mark.unit
     def test_unsupported_bit_width_names_owner(self):
         from neutrino.export import get_override_config as goc
 

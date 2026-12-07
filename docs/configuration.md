@@ -81,6 +81,8 @@ Edit the generated entries to set per-layer bit widths, then load the file with
 | `act_symmetric` | bool | `true` | `false` selects the asymmetric activation quantizer (learned zero point). |
 | `rnn_unroll` | bool | `false` | LSTM, GRU, and RNN only. `false`: wrapped mode (cuDNN); `true`: cell-by-cell unrolling with quantized weights. See [Supported layers](supported-layers.md). |
 | `quantization_type` | mapping | see below | Scale format of weights and activations. |
+| `share_activation_scales` | bool | `false` | `true`: layers that read the same tensor share one input quantizer (one learned scale). See [QMN quantization](qmn-quantization.md#share-one-scale-between-layers-that-read-the-same-tensor). |
+| `qmn_aware_training` | bool | `false` | `true`: QAT uses power-of-two scales for QMN quantizers in the forward pass. See [QMN quantization](qmn-quantization.md#train-with-power-of-two-scales-qmn-aware-training). |
 | `layer_quant_config` | mapping | `{}` | Per-layer overrides keyed by PyTorch module path. See [Per-layer overrides](#per-layer-overrides). |
 
 ### quantization_type

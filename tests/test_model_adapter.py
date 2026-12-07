@@ -386,6 +386,28 @@ class TestReduceRangeWarning:
         assert 'reduce_range' not in caplog.text
 
 
+class TestSkipModulesToOnnxNodes:
+
+    def _exporter(self, tmp_path, **config):
+        from neutrino.model_adapter import _ONNXExporter
+        cfg = _ConfigManager({'onnx_mapping_dir': str(tmp_path), **config})
+        mapping = _BitwidthMappingManager(cfg)
+        mapping.pytorch_to_onnx = {'model.22.dfl.conv': '/model.22/dfl/conv/Conv', '0': '/0/Conv'}
+        return _ONNXExporter(cfg, mapping, torch.device('cpu'))
+
+    @pytest.mark.unit
+    def test_skip_modules_are_resolved_to_onnx_nodes(self, tmp_path):
+        exporter = self._exporter(tmp_path, skip_modules=['model.22.dfl.conv'])
+        assert exporter._skip_module_nodes() == ['/model.22/dfl/conv/Conv']
+
+    @pytest.mark.unit
+    def test_unmapped_skip_module_warns(self, tmp_path, caplog):
+        exporter = self._exporter(tmp_path, skip_modules=['missing'])
+        with caplog.at_level('WARNING', logger='neutrino.model_adapter'):
+            assert exporter._skip_module_nodes() == []
+        assert 'missing' in caplog.text
+
+
 # =============================================================================
 # Test _BitwidthMappingManager
 # =============================================================================
@@ -1004,6 +1026,26 @@ class TestModelAdapterGenerateConfig:
         assert text.index('# Quantization config') < text.index('qat_checkpoint: null') < text.index('# ONNX mapping files')
         assert text.index('# Keys not read by Neutrino') < text.index('default_bits: 8')
         assert 'act_channel_quant: false' in text
+
+    @pytest.mark.unit
+    def test_writes_qmn_training_flags(self, simple_cnn, config_dict, tmp_path):
+        path = tmp_path / 'qat.yaml'
+        cfg = ModelAdapter(simple_cnn, config_dict=config_dict).generate_config(path=path)
+        assert cfg['share_activation_scales'] is False
+        assert cfg['qmn_aware_training'] is False
+
+        text = path.read_text()
+        assert '# Additional configuration options' not in text
+        quant = text.index('# Quantization config')
+        assert quant < text.index('share_activation_scales: false') < text.index('# Optional input/output')
+        assert quant < text.index('qmn_aware_training: false') < text.index('# Optional input/output')
+        assert '# share_activation_scales: true or false (default false).' in text
+        assert '# qmn_aware_training: true or false (default false).' in text
+
+        config_dict.update(share_activation_scales=True, qmn_aware_training=True)
+        cfg = ModelAdapter(simple_cnn, config_dict=config_dict).generate_config(path=None)
+        assert cfg['share_activation_scales'] is True
+        assert cfg['qmn_aware_training'] is True
 
     @pytest.mark.unit
     def test_preserves_existing_overrides(self, simple_cnn, config_dict):

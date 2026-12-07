@@ -7,6 +7,26 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Quantizers of layers that only run in eval mode (such as the DFL convolution of a YOLO head, which
+  is bypassed while training) are now initialized by `quantize()`. Before, their scale stayed at the
+  constructor value 1.0 in the training model and was averaged into the EMA copy, which degraded
+  validation accuracy while the training loss looked fine.
+
+- `share_activation_scales: true`: layers that read the same tensor (for example the box and class
+  branches of a detection head) share one input quantizer during QAT, so the export no longer has to
+  pick one of several learned scales for that tensor. See [QMN quantization](docs/qmn-quantization.md).
+- `qmn_aware_training: true`: QAT trains with power-of-two scales in the forward pass (the learned
+  scale rounded to the nearest power of two, straight-through gradient) for every quantizer of
+  `qmn` layers, so the weights and the other scales adapt to the constraint. `apply_qmn()` rounds
+  these quantizers with `nearest` and leaves the model output unchanged. See
+  [QMN quantization](docs/qmn-quantization.md).
+- `qmn_reconstruction` (`method: adaround` or `adaquant`): after QMN rounding, `apply_qmn()` (and so
+  `export()`) can reconstruct the weights layer by layer against the unrounded QAT model on the
+  calibration data, so the weights adapt to the power-of-two scales. AdaQuant can also move each QMN
+  scale by one power of two. See [QMN quantization](docs/qmn-quantization.md).
+
 ### Changed
 
 - Minimum dependency versions raised to `onnx>=1.16.1` (ONNX 1.16.0 crashes during shape inference

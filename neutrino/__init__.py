@@ -15,7 +15,7 @@ A library for quantizing PyTorch models with support for:
 - ONNX export
 """
 
-__version__ = "1.0.0"
+__version__ = "2.0.0"
 __author__ = "STMicroelectronics"
 
 __all__ = [

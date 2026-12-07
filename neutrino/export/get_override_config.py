@@ -421,7 +421,7 @@ def get_override_config_dict(
     model1_path, model2_path, w_quant_bits, layer_map_path=None,
     default_weight_channel_quant=False, default_quantization_type=None, qmn_tensors=None,
     activation_claims=None, *, default_activation_bits=8, tensor_bits=None, strict_low_bit=False,
-    nodes_to_exclude=None,
+    nodes_to_exclude=None, skip_override_nodes=None,
 ):
     """
     Build ONNX Runtime ``TensorQuantOverrides`` for ``model1_path`` (float graph) from the QAT
@@ -446,7 +446,9 @@ def get_override_config_dict(
     ``tensor_bits``, when provided, records the logical width separately from
     the storage type in each ORT override. ``strict_low_bit`` requires learned
     parameters for 2/16-bit QAT weights and inputs, not for untrained graph outputs.
-    Nodes in ``nodes_to_exclude`` do not claim or require quantization parameters.
+    Nodes in ``nodes_to_exclude`` do not claim or require quantization parameters. Nodes in
+    ``skip_override_nodes`` (the ONNX nodes of ``skip_modules``, not quantized in QAT) get no
+    override, claim no tensor and require no QAT parameters: ORT quantizes them with calibrated PTQ scales.
     """
     global_qtype = {"weights": "scale_offset", "activations": "scale_offset", "qmn_rounding": "mse",
                     **(default_quantization_type or {})}
@@ -776,9 +778,9 @@ def get_override_config_dict(
                 create_entry(node.output[idx], key, output_type, output_bits, q_params, output_config,
                              axis=1, owner=node_name)
 
-    excluded = set(nodes_to_exclude or ())
+    skipped = set(nodes_to_exclude or ()) | set(skip_override_nodes or ())
     for node in model1.graph.node:
-        if node.name in excluded:
+        if node.name in skipped:
             continue
 
         #  Conv / Gemm

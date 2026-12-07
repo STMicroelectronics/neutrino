@@ -429,8 +429,8 @@ Builds the resolved configuration with every quantizable layer of `adapter.model
 - Each entry gets `wbits`, `abits`, `weight_polarity`, `weight_channel_quant`, `act_polarity`,
   `act_symmetric`, and `quantization_type` from the global configuration, plus `rnn_unroll` for LSTM,
   GRU, and RNN layers. Existing per-layer overrides are kept.
-- Adds `skip_modules: []`, `nodes_to_exclude: []`, and `input_layer_*` / `output_layer_*: null` when
-  they are not set.
+- Adds `skip_modules: []`, `nodes_to_exclude: []`, `input_layer_*` / `output_layer_*: null`, and
+  `share_activation_scales: false` / `qmn_aware_training: false` when they are not set.
 - Groups the keys by section with explanatory comments; unknown keys go to a final
   "Additional configuration options" section.
 - Does not change the configuration of the adapter.

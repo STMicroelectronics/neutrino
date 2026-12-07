@@ -2,7 +2,7 @@
 
 ## Neural network quantization library for edge AI
 
-**Version:** 1.1.18
+**Version:** 2.0.0
 **License:** See the [LICENSE](LICENSE.md)
 **Author:** STMicroelectronics
 

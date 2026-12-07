@@ -255,6 +255,36 @@ class Pow2ErrorTotals:
         return max(pool, key=lambda k: (-self.errors[k], k))
 
 
+def enable_pow2_training(model, quantization_type, layer_quant_config=None):
+    """
+    Make QAT train with power-of-two scales for every quantizer that ``apply_qmn`` will round.
+
+    Quantizers of layers with ``weights: qmn`` (weight quantizers) or ``activations: qmn`` (symmetric
+    activation quantizers) get ``pow2 = True``: their forward pass uses the learned scale rounded to
+    a power of two (straight-through gradient), so the weights and the other scales adapt to the
+    constraint. The learned ``s`` is unchanged, so checkpoints stay compatible. ``apply_qmn`` then
+    uses ``nearest`` rounding for these quantizers, which gives exactly the scales trained with.
+
+    Returns the number of quantizers switched.
+    """
+    count = 0
+    for name, module in model.named_modules():
+        if not isinstance(module, QuantizedModule):
+            continue
+        qtype = resolve_quantization_type(quantization_type, layer_quant_config, name)
+        for _, quantizer in module.named_modules():
+            if isinstance(quantizer, QATQuan_w):
+                kind = 'weights'
+            elif isinstance(quantizer, QATQuan_a_sym):
+                kind = 'activations'
+            else:
+                continue
+            if qtype.get(kind) == 'qmn' and not quantizer.pow2:
+                quantizer.pow2 = True
+                count += 1
+    return count
+
+
 def _capture_weight_inputs(model, quantizers, model_args):
     """Run one eval forward pass and record the tensor each weight quantizer receives."""
     captured, hooks = {}, []
@@ -280,6 +310,13 @@ def _capture_weight_inputs(model, quantizers, model_args):
     return captured
 
 
+def _rounding_mode(quantizer, qtype):
+    """Rounding mode of a quantizer: ``nearest`` when it was trained with power-of-two scales."""
+    if quantizer.pow2:
+        return 'nearest'
+    return qtype.get('qmn_rounding', 'mse')
+
+
 def apply_qmn_to_model(model, quantization_type, layer_quant_config=None, model_args=None):
     """
     Round the weight scales of every QMN layer to powers of two, in place.
@@ -300,7 +337,7 @@ def apply_qmn_to_model(model, quantization_type, layer_quant_config=None, model_
             continue
         for qname, quantizer in module.named_modules():
             if isinstance(quantizer, QATQuan_w):
-                targets.append((name, qname, quantizer, qtype.get('qmn_rounding', 'mse')))
+                targets.append((name, qname, quantizer, _rounding_mode(quantizer, qtype)))
 
     pending = [t for t in targets if t[2].init_state == 0 or not is_power_of_two(t[2].s)]
     captured = {}
@@ -323,6 +360,8 @@ def apply_qmn_to_model(model, quantization_type, layer_quant_config=None, model_
                                       axis=0 if per_channel else None)
             with torch.no_grad():
                 quantizer.s.data = new.reshape(quantizer.s.shape).to(quantizer.s.dtype)
+        with torch.no_grad():
+            quantizer.s.data = quantizer.s.data.abs()  # trained as |s| with pow2 training
         quantizer.s.requires_grad_(False)
         quantizer.init_state = 1
         quantizer.quantization_type = 'qmn'
@@ -419,7 +458,7 @@ def apply_qmn_activations(model, quantization_type, layer_quant_config=None, bat
                 raise ValueError(f"Layer '{name}' has QMN activations but an asymmetric quantizer "
                                  f"'{qname}'; set act_symmetric: true")
             if isinstance(quantizer, QATQuan_a_sym):
-                targets.append((name, qname, quantizer, qtype.get('qmn_rounding', 'mse')))
+                targets.append((name, qname, quantizer, _rounding_mode(quantizer, qtype)))
 
     model._neutrino_qmn_activations_applied = True
     if not targets:
@@ -446,7 +485,8 @@ def apply_qmn_activations(model, quantization_type, layer_quant_config=None, bat
             entry['totals'].update(args[0])
         return hook
 
-    hooks = [quantizer.register_forward_hook(make_hook(quantizer)) for _, _, quantizer, _ in targets]
+    # A quantizer shared by several layers (share_activation_scales) is hooked once.
+    hooks = [quantizer.register_forward_hook(make_hook(quantizer)) for quantizer in state]
     try:
         _run_in_eval_mode(model, batches)
     finally:
@@ -455,9 +495,10 @@ def apply_qmn_activations(model, quantization_type, layer_quant_config=None, bat
 
     # 3. Decide and write the new scales.
     records = []
+    learned = {}  # scale before rounding, so every layer sharing a quantizer reports the same old value
     for name, qname, quantizer, mode in targets:
         entry = state[quantizer]
-        old = quantizer.s.detach().abs().clone()
+        old = learned.setdefault(quantizer, quantizer.s.detach().abs().clone())
         signed = not quantizer.all_positive
         if not entry['seen']:
             # The calibration data never reaches this quantizer (e.g. a branch unused in eval mode).
@@ -472,6 +513,8 @@ def apply_qmn_activations(model, quantization_type, layer_quant_config=None, bat
             k = pick_exponent(mode, float(old.reshape(-1)[0]), entry['totals'])
             with torch.no_grad():
                 quantizer.s.data = torch.full_like(quantizer.s.data, 2.0 ** k)
+        with torch.no_grad():
+            quantizer.s.data = quantizer.s.data.abs()  # trained as |s| with pow2 training
         # Freeze and protect the (now power-of-two) scale.
         quantizer.s.requires_grad_(False)
         quantizer.init_state = 1

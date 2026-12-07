@@ -183,6 +183,27 @@ def round_pass(x):
     return (y - y_grad).detach() + y_grad
 
 
+def _scale_floor(dtype):
+    """Smallest scale used by the quantizers: 1e-8, or the smallest fp16 value when running in half."""
+    return 2.0 ** -24 if dtype == torch.float16 else 1e-8
+
+
+def pow2_pass(scale):
+    """
+    Nearest power of two of a positive scale, with a straight-through gradient.
+
+    The exponent is rounded like QMN ``nearest`` rounding (``floor(log2 s + 0.5)``), so a model
+    trained with it and then rounded by ``apply_qmn`` ends up with exactly the trained scales.
+    The gradient is that of ``2 ** log2(s)`` with the rounding ignored, i.e. ``s_pow2 / s``.
+    The scale is kept above a floor that its dtype can represent (a zero would give ``log2 = -inf``
+    and a NaN scale in half precision).
+    """
+    exponent = torch.log2(torch.clamp_min(scale, _scale_floor(scale.dtype)).double())
+    rounded = torch.floor(exponent + 0.5)
+    # pow(2, x) rather than exp2: the latter has no ONNX export.
+    return torch.pow(2.0, exponent + (rounded - exponent).detach()).to(scale.dtype)
+
+
 def twos_comp(vals, nbits):
     mask = (1 << nbits) - 1
     newvals = (vals.int() ^ mask) + 1
@@ -259,7 +280,12 @@ def _fake_quant16(x, scale, zero_point, unsigned, axis=None):
 class QATQuan_w(torch.nn.Module):
     """
     Weight quantizer using LSQ (Learned Step Size Quantization).
+
+    With ``pow2`` set (QMN-aware training) the forward pass uses the learned scale rounded to a
+    power of two, with a straight-through gradient to the learned scale.
     """
+    pow2 = False
+
     def __init__(self, bit, all_positive, per_channel):
         super().__init__()
         self.bit = bit
@@ -289,6 +315,18 @@ class QATQuan_w(torch.nn.Module):
         else:
             self.s = torch.nn.Parameter(x.detach().abs().mean() * 2 / (self.thd_pos ** 0.5))
 
+    def learned_scale(self):
+        """
+        The scale the quantizer uses: the learned ``s``, as a power of two when ``pow2`` is set.
+
+        With ``pow2`` the scale is ``|s|``: a learned value that is pushed through zero by an
+        optimizer step (steps are absolute, per-channel weight scales are ~1e-3) bounces back
+        and keeps its gradient, instead of ending up clamped, dead and without gradient.
+        """
+        if self.pow2:
+            return pow2_pass(self.s.abs())
+        return torch.clamp_min(self.s, 1e-8)
+
     def forward(self, x):
         if self.init_state == 0:
             self.init_from(x)
@@ -296,10 +334,10 @@ class QATQuan_w(torch.nn.Module):
 
         if self.per_channel:
             s_grad_scale = 1.0 / ((self.thd_pos * x.numel() / x.shape[0]) ** 0.5)
-            s = torch.clamp_min(self.s, 1e-8)
+            s = self.learned_scale()
         else:
             s_grad_scale = 1.0 / ((self.thd_pos * x.numel()) ** 0.5)
-            s = torch.clamp_min(self.s, 1e-8)
+            s = self.learned_scale()
         s_scale = grad_scale(s, s_grad_scale)
 
         x = x / s_scale
@@ -315,10 +353,10 @@ class QATQuan_w(torch.nn.Module):
             self.init_state = 1
         if self.per_channel:
             s_grad_scale = 1.0 / ((self.thd_pos * x.numel() / x.shape[0]) ** 0.5)
-            s = torch.clamp_min(self.s, 1e-8)
+            s = self.learned_scale()
         else:
             s_grad_scale = 1.0 / ((self.thd_pos * x.numel()) ** 0.5)
-            s = torch.clamp_min(self.s, 1e-8)
+            s = self.learned_scale()
         _ = grad_scale(s, s_grad_scale)
         return x
 
@@ -329,12 +367,12 @@ class QATQuan_w(torch.nn.Module):
             self.init_state = 1
 
         if self.bit == 16:
-            scale = self.s.clamp_min(1e-8)
+            scale = self.learned_scale()
             return _fake_quant16(x, scale, None, self.all_positive, 0 if self.per_channel else None)
 
         if self.per_channel:
             s_grad_scale = 1.0 / ((self.thd_pos * x.numel() / x.shape[0]) ** 0.5)
-            s = torch.clamp_min(self.s, 1e-8)
+            s = self.learned_scale()
             s_scale = grad_scale(s, s_grad_scale)
             s_scale = torch.tensor(s_scale, dtype=torch.float32, device=x.device, requires_grad=False)
             s_scale = s_scale.flatten()
@@ -345,7 +383,7 @@ class QATQuan_w(torch.nn.Module):
             return x
         else:
             s_grad_scale = 1.0 / ((self.thd_pos * x.numel()) ** 0.5)
-            s = torch.clamp_min(self.s, 1e-8)
+            s = self.learned_scale()
             s_scale = grad_scale(s, s_grad_scale)
             s_scale = torch.tensor(s_scale, dtype=torch.float32, device=x.device, requires_grad=False)
             zp = torch.tensor(0, dtype=torch.int32, device=x.device)
@@ -359,8 +397,10 @@ class QATQuan_w(torch.nn.Module):
 
 class QATQuan_a_sym(torch.nn.Module):
     """
-    Symmetric activation quantizer using LSQ.
+    Symmetric activation quantizer using LSQ; ``pow2`` works as for the weight quantizer.
     """
+    pow2 = False
+
     def __init__(self, bit, all_positive, per_channel):
         super().__init__()
         self.bit = bit
@@ -390,17 +430,36 @@ class QATQuan_a_sym(torch.nn.Module):
         else:
             self.s = torch.nn.Parameter(x.detach().abs().mean() * 2 / (self.thd_pos ** 0.5))
 
+    def learned_scale(self):
+        """
+        The scale the quantizer uses: the learned ``s``, as a power of two when ``pow2`` is set.
+
+        With ``pow2`` the scale is ``|s|``: a learned value that is pushed through zero by an
+        optimizer step (steps are absolute, per-channel weight scales are ~1e-3) bounces back
+        and keeps its gradient, instead of ending up clamped, dead and without gradient.
+        """
+        if self.pow2:
+            return pow2_pass(self.s.abs())
+        return torch.clamp_min(self.s, 1e-8)
+
     def forward(self, x):
+        # Under fp16 AMP the 16-bit grid (values up to 32767) overflows the half-precision gradient
+        # sums of the scale and makes the loss scaler skip and shrink steps; compute in fp32.
+        if self.bit > 8 and x.dtype in (torch.float16, torch.bfloat16):
+            return self._forward_lsq(x.float()).to(x.dtype)
+        return self._forward_lsq(x)
+
+    def _forward_lsq(self, x):
         if self.init_state == 0:
             self.init_from(x)
             self.init_state = 1
 
         if self.per_channel:
             s_grad_scale = 1.0 / ((self.thd_pos * x.numel() / x.shape[0]) ** 0.5)
-            s = torch.clamp_min(self.s, 1e-8)
+            s = self.learned_scale()
         else:
             s_grad_scale = 1.0 / ((self.thd_pos * x.numel()) ** 0.5)
-            s = torch.clamp_min(self.s, 1e-8)
+            s = self.learned_scale()
         s_scale = grad_scale(s, s_grad_scale)
 
         x = x / s_scale
@@ -416,10 +475,10 @@ class QATQuan_a_sym(torch.nn.Module):
             self.init_state = 1
         if self.per_channel:
             s_grad_scale = 1.0 / ((self.thd_pos * x.numel() / x.shape[0]) ** 0.5)
-            s = torch.clamp_min(self.s, 1e-8)
+            s = self.learned_scale()
         else:
             s_grad_scale = 1.0 / ((self.thd_pos * x.numel()) ** 0.5)
-            s = torch.clamp_min(self.s, 1e-8)
+            s = self.learned_scale()
         _ = grad_scale(s, s_grad_scale)
         return x
 
@@ -430,15 +489,15 @@ class QATQuan_a_sym(torch.nn.Module):
             self.init_state = 1
 
         if self.bit == 16:
-            scale = self.s.clamp_min(1e-8)
+            scale = self.learned_scale()
             return _fake_quant16(x, scale, None, self.all_positive, 0 if self.per_channel else None)
 
         if self.per_channel:
             s_grad_scale = 1.0 / ((self.thd_pos * x.numel() / x.shape[0]) ** 0.5)
-            s = torch.clamp_min(self.s, 1e-8)
+            s = self.learned_scale()
         else:
             s_grad_scale = 1.0 / ((self.thd_pos * x.numel()) ** 0.5)
-            s = torch.clamp_min(self.s, 1e-8)
+            s = self.learned_scale()
         s_scale = grad_scale(s, s_grad_scale)
 
         s_scale = torch.tensor(s_scale, dtype=torch.float32, device=x.device, requires_grad=False)
@@ -490,6 +549,13 @@ class QATQuan_a_asym(torch.nn.Module):
             self.z.data = z
 
     def forward(self, x):
+        # Under fp16 AMP the 16-bit grid (values up to 32767) overflows the half-precision gradient
+        # sums of the scale and makes the loss scaler skip and shrink steps; compute in fp32.
+        if self.bit > 8 and x.dtype in (torch.float16, torch.bfloat16):
+            return self._forward_lsq(x.float()).to(x.dtype)
+        return self._forward_lsq(x)
+
+    def _forward_lsq(self, x):
         if self.init_state == 0:
             self.init_from(x)
             self.init_state = 1

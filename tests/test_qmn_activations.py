@@ -309,6 +309,53 @@ class TestGraphAnalysis:
             _plan_groups(graph, ranges, {}, {}, {"activations": "qmn"}, "QInt8",
                          tensor_bits={"x": 2, "y": 8}, default_activation_bits=2)
 
+    @staticmethod
+    def _split_plan(tmp_path, bits_a, bits_b, default_bits=16):
+        """Unowned root 'r' (the SiLU output) split into 'a' and 'b', read by layers of the given widths."""
+        path = str(tmp_path / 'split.onnx')
+        _save(path, [helper.make_node('Relu', ['x'], ['r'], name='relu'),
+                     helper.make_node('Split', ['r'], ['a', 'b'], name='split', axis=1)],
+              [_vi('x', [1, 4, 2, 4])], [_vi('a', None), _vi('b', None)])
+        graph = _Graph(onnx.load(path), ['Relu', 'Split'], [])
+        ranges = {name: (np.float32(-1), np.float32(1)) for name in ('r', 'a', 'b')}
+
+        def claim(node, bits):
+            return [{'node': node, 'role': 'X', 'activations': 'qmn', 'rounding': 'nearest',
+                     'quant_type': f'QInt{bits}', 'qat_scale': 2.0 ** -4, 'qat_zero_point': None,
+                     'logical_bits': bits, 'provisional': False}]
+
+        return _plan_groups(graph, ranges, {}, {'a': claim('conv_a', bits_a), 'b': claim('conv_b', bits_b)},
+                            {'activations': 'qmn'}, f'QInt{default_bits}',
+                            tensor_bits={'a': bits_a, 'b': bits_b}, default_activation_bits=default_bits)
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize('width', [8, 16])
+    def test_unowned_root_follows_the_layers_that_read_the_group(self, tmp_path, width):
+        # Mixed precision: the global width (16, or 8) must not clash with 8-bit (16-bit) readers.
+        plan = self._split_plan(tmp_path, width, width, default_bits=24 - width)
+        assert plan['r']['bits'] == width and plan['r']['quant_type'] == f'QInt{width}'
+
+    @pytest.mark.unit
+    def test_readers_of_different_widths_still_conflict(self, tmp_path):
+        with pytest.raises(ValueError, match='require different grids'):
+            self._split_plan(tmp_path, 8, 16)
+
+    @pytest.mark.unit
+    def test_unowned_member_follows_owned_root(self, tmp_path):
+        # DLA: an 8-bit conv reads 'x'; MaxPool(x) -> 'y' is read only by Add/Concat (no owner),
+        # so 'y' must take the root's 8-bit grid, not the 16-bit global default.
+        path = str(tmp_path / 'pool.onnx')
+        _save(path, [helper.make_node('MaxPool', ['x'], ['y'], kernel_shape=[2])],
+              [_vi('x', [1, 1, 4])], [_vi('y', [1, 1, 3])])
+        graph = _Graph(onnx.load(path), ['MaxPool'], [])
+        ranges = {name: (np.float32(-1), np.float32(1)) for name in ('x', 'y')}
+        claims = {'x': [{'node': 'conv', 'role': 'X', 'activations': 'qmn', 'rounding': 'nearest',
+                         'quant_type': 'QInt8', 'qat_scale': 2.0 ** -4, 'qat_zero_point': None,
+                         'logical_bits': 8, 'provisional': False}]}
+        plan = _plan_groups(graph, ranges, {}, claims, {'activations': 'qmn'}, 'QInt16',
+                            tensor_bits={'x': 8}, default_activation_bits=16)
+        assert plan['x']['bits'] == 8 and plan['x']['members'] == ['x', 'y']
+
     @pytest.mark.unit
     def test_root_follows_shared_ops_and_constants_are_found(self, tmp_path):
         path = str(tmp_path / 'm.onnx')

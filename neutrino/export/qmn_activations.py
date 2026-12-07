@@ -335,12 +335,39 @@ def _plan_groups(graph, tensors_range, tensor_overrides, activation_claims, glob
             quant_type = first["quant_type"] if first else _quant_type_name(default_quant_type)
         bits, signed = _bits_signed(quant_type)
         if tensor_bits is not None:
+            def own_widths(member):
+                """Widths some layer asks for this tensor (none for a tensor nobody owns)."""
+                widths = {logical_widths[member]} if member in logical_widths else set()
+                widths.update(c["logical_bits"] for c in activation_claims.get(member, [])
+                              if c.get("logical_bits") is not None and not c.get("provisional"))
+                return widths
+
+            # A root nobody owns (e.g. the SiLU output in front of a Split) has no width of its own.
+            # With mixed precision the global width would then clash with the layers that read the
+            # group, so it follows them when they agree; a real disagreement still raises below.
+            follows_members = not own_widths(root)
             bits = logical_widths.get(root, default_activation_bits or bits)
+            if follows_members:
+                inherited = set().union(*(own_widths(m) for m in group))
+                if len(inherited) == 1:
+                    bits = next(iter(inherited))
+                    # The integer type follows the width: take it from a layer that asks for it.
+                    for m in sorted(group):
+                        owner = next((c for c in activation_claims.get(m, [])
+                                      if c.get("logical_bits") == bits and not c.get("provisional")), None)
+                        if owner is not None:
+                            quant_type = owner["quant_type"]
+                            signed = _bits_signed(quant_type)[1]
+                            break
             for member in set(group) | {root}:
-                member_bits = logical_widths.get(member, default_activation_bits or bits)
-                required = {member_bits}
-                required.update(c["logical_bits"] for c in activation_claims.get(member, [])
-                                if c.get("logical_bits") is not None and not c.get("provisional"))
+                if follows_members or member != root:
+                    # Unowned members (e.g. a MaxPool output read only by Add/Concat) have no width
+                    # of their own: they simply share the group's scale.
+                    required = own_widths(member)
+                else:
+                    required = {logical_widths.get(member, default_activation_bits or bits)}
+                    required.update(c["logical_bits"] for c in activation_claims.get(member, [])
+                                    if c.get("logical_bits") is not None and not c.get("provisional"))
                 for width in sorted(required):
                     if width != bits and {width, bits} & {2, 16}:
                         raise ValueError(f"QMN shared-scale group {root!r}: {bits}-bit root and "

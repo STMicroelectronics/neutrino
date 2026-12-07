@@ -445,12 +445,15 @@ def test_cpu_low_bit_qmn_export(tmp_path, capsys, wbits, abits, dynamic, bias_ov
                   activation_symmetric=bias_overflow,
                   quantization_type={"weights": "qmn", "activations": "qmn", "qmn_rounding": "nearest"})
     with patch("neutrino.export.export_onnx.benchmark"):
-        if bias_overflow:
-            with pytest.raises(ValueError, match=r"bias 'bias'.*INT32"):
-                export_quantized_onnx(original, fake, str(output), **kwargs)
-            assert not output.exists()
-            return
         info = export_quantized_onnx(original, fake, str(output), **kwargs)
+    if bias_overflow:
+        warning = "bias 'bias' overflows int32 and was clipped"
+        assert warning in capsys.readouterr().out
+        assert any(warning in message for message in info["qmn_activations"]["warnings"])
+        initializers = {tensor.name: numpy_helper.to_array(tensor)
+                        for tensor in onnx.load(output).graph.initializer}
+        assert initializers["bias_quantized"].item() == np.iinfo(np.int32).max
+        return
     assert "WARNING: ActivationSymmetric = false; QMN activation overrides still use zero point 0" in (
         capsys.readouterr().out
     )

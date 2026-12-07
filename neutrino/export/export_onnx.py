@@ -499,6 +499,7 @@ def export_quantized_onnx(original_model,
                           std=None,
                           layer_map_path=None,
                           nodes_to_exclude=None,
+                          skip_override_nodes=None,
                           op_types_to_quantize=None,
                           calibrate_method="MinMax",
                           calib_moving_average=False,
@@ -541,6 +542,8 @@ def export_quantized_onnx(original_model,
         std: Custom normalization std (image DataReader only).
         layer_map_path: Path to per-layer bitwidth mapping.
         nodes_to_exclude: List of node names to exclude from quantization.
+        skip_override_nodes: ONNX nodes (from ``skip_modules``) that take no QAT scales: they stay
+            quantized, but are calibrated like PTQ.
         op_types_to_quantize: Optional explicit list of op types to quantize.
                      If None, auto-detected from all unique op types present
                      in the (preprocessed) graph.
@@ -695,6 +698,7 @@ def export_quantized_onnx(original_model,
                 tensor_bits=tensor_bits,
                 strict_low_bit=extended_precision,
                 nodes_to_exclude=nodes_to_exclude,
+                skip_override_nodes=skip_override_nodes,
             )
             for tensor_name, override_list in raw_dict.items():
                 processed_list = []

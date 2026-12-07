@@ -29,7 +29,14 @@ import onnx
 
 from neutrino.graph.lgetter import JITGraphGetter, _build_mha_internal_paths
 from neutrino.primitives.quantization.quantize import ModelQuantize
-from neutrino.primitives.quantization.qmn import any_qmn, apply_qmn_activations, apply_qmn_to_model
+from neutrino.primitives.quantization.qmn import (
+    any_qmn, apply_qmn_activations, apply_qmn_to_model, enable_pow2_training,
+)
+from neutrino.primitives.quantization.quantizer_init import init_eval_only_quantizers
+from neutrino.primitives.quantization.scale_sharing import share_activation_scales
+from neutrino.primitives.quantization.qmn_reconstruction import (
+    reconstruct_qmn, validate_reconstruction_config,
+)
 from neutrino.primitives.quantization.algorithms.qat.qat_base import (
     QATQuan_w, QATQuan_a_sym, QATQuan_a_asym, QuantizedModule,
     QuantizedRNN, QuantizedMultiheadAttention,
@@ -858,6 +865,23 @@ class _ONNXExporter:
             logger.error(f"ONNX preprocessing failed: {result.stderr}")
             raise RuntimeError("ONNX preprocessing failed")
 
+    def _skip_module_nodes(self) -> List[str]:
+        """ONNX nodes of the ``skip_modules``: no QAT scale is taken for them, so the export PTQ-calibrates them."""
+        skip_modules = self.config.get('skip_modules', []) or []
+        if not skip_modules:
+            return []
+        if not self.mapping.pytorch_to_onnx:
+            self.mapping.load_from_files()
+        nodes = []
+        for module_name in skip_modules:
+            node = self.mapping.pytorch_to_onnx.get(module_name)
+            if node is None:
+                logger.warning(f"skip_modules: no ONNX node found for module {module_name!r}; "
+                               f"its QAT scales are not skipped in the export")
+            elif node not in nodes:
+                nodes.append(node)
+        return nodes
+
     def _get_layer_map_path(self, out_dir: str) -> Optional[str]:
         """Get or create layer map file for export."""
         # If we have bitwidths in memory, write them to a temp file
@@ -965,11 +989,7 @@ class _ONNXExporter:
         w_bits = int(self.config['w_quant_bits'])
         a_bits = int(self.config['a_quant_bits'])
 
-        # Merge skip_modules with nodes_to_exclude
         nodes_to_exclude = list(self.config.get('nodes_to_exclude', []))
-        skip_modules = self.config.get('skip_modules', [])
-        if skip_modules:
-            nodes_to_exclude.extend(skip_modules)
 
         # Calibration / quantization export options (CalibrationMethod,
         # SmoothQuant, op_types_to_quantize, reduce_range, ...)
@@ -1167,9 +1187,7 @@ class _ONNXExporter:
         a_bits = int(self.config['a_quant_bits'])
 
         nodes_to_exclude = list(self.config.get('nodes_to_exclude', []))
-        skip_modules = self.config.get('skip_modules', [])
-        if skip_modules:
-            nodes_to_exclude.extend(skip_modules)
+        skip_module_nodes = self._skip_module_nodes()
 
         # Calibration / quantization export options (CalibrationMethod,
         # SmoothQuant, op_types_to_quantize, reduce_range, ...)
@@ -1203,6 +1221,7 @@ class _ONNXExporter:
             std=std,
             layer_map_path=layer_map,
             nodes_to_exclude=nodes_to_exclude,
+            skip_override_nodes=skip_module_nodes,
             quantization_type=self.config.get('quantization_type'),
             **calib_export_kwargs
         )
@@ -1236,6 +1255,7 @@ class _ONNXExporter:
                 std=std,
                 layer_map_path=layer_map,
                 nodes_to_exclude=nodes_to_exclude,
+                skip_override_nodes=skip_module_nodes,
                 quantization_type=self.config.get('quantization_type'),
                 **calib_export_kwargs
             )
@@ -1378,6 +1398,7 @@ class ModelAdapter(nn.Module):
         Weights and activations accept ``qmn`` or ``scale_offset``.
         ``quantization_type.qmn_rounding`` defaults to ``mse`` and may be overridden
         per layer together with the other quantization type settings.
+        ``share_activation_scales`` and ``qmn_aware_training`` default to False.
         Existing per-layer overrides are preserved.
         Every listed layer is quantized, even if ``pattern`` would exclude it; remove an
         entry or add it to ``skip_modules`` to leave that layer unquantized.
@@ -1392,6 +1413,8 @@ class ModelAdapter(nn.Module):
         for key in ('input_layer_wbits', 'input_layer_abits',
                 'output_layer_wbits', 'output_layer_abits'):
             cfg.setdefault(key, None)
+        cfg.setdefault('share_activation_scales', False)
+        cfg.setdefault('qmn_aware_training', False)
         defaults = {k: cfg.get(k, ModelQuantize.default_quant_config[k]) for k in self._LAYER_CONFIG_KEYS}
         rnn_defaults = {'rnn_unroll': cfg.get('rnn_unroll', ModelQuantize.default_quant_config['rnn_unroll'])}
         existing = cfg.get('layer_quant_config') or {}
@@ -1451,6 +1474,14 @@ class ModelAdapter(nn.Module):
                         '#   activations = qmn: power-of-two activation scales (zero point 0); needs',
                         '#   act_symmetric = true and calibration data (calib_path). A layer owns its',
                         '#   input and output; other tensors follow the global value; QMN wins.',
+                        '# share_activation_scales: true or false (default false). true ties the input quantizers',
+                        '#   of layers that read the very same tensor (same bit width, sign and activations',
+                        '#   quantization type) into one learned scale, so the export sees one scale per tensor.',
+                        '#   Set it for training and for export.',
+                        '# qmn_aware_training: true or false (default false). true makes QAT use each QMN',
+                        '#   quantizer\'s learned scale rounded to the nearest power of two in the forward pass;',
+                        '#   apply_qmn() then rounds those quantizers with nearest. Only affects layers whose',
+                        '#   quantization_type weights/activations is qmn. Set it for training and for export.',
                         '# rnn_unroll: true or false (LSTM/GRU/RNN layers only); true unrolls cell by cell.',
                         '# layer_quant_config: per-layer settings keyed by PyTorch module path. For each key:',
                         '#   1. the value in the layer entry wins;',
@@ -1465,7 +1496,8 @@ class ModelAdapter(nn.Module):
                     ],
                     ('img_size', 'method', 'qat_checkpoint', 'wbits', 'weight_polarity',
                      'weight_channel_quant', 'abits', 'act_polarity', 'act_symmetric',
-                     'rnn_unroll', 'quantization_type', 'layer_quant_config'),
+                     'rnn_unroll', 'quantization_type', 'share_activation_scales',
+                     'qmn_aware_training', 'layer_quant_config'),
                 ),
                 (
                     '# Optional input/output layer bitwidths: null or a positive integer.',
@@ -1714,7 +1746,36 @@ class ModelAdapter(nn.Module):
         if self._config.get('qat_checkpoint'):
             self.model = self._quantizer.load_weights(self.model, ckpt)
 
+        try:
+            init_eval_only_quantizers(self.model, model_args)
+        except Exception as e:  # pylint: disable=broad-except
+            logger.warning(f"Could not initialize eval-only quantizers: {e}")
+
+        if self._config.get('share_activation_scales'):
+            self._share_activation_scales(self.model, model_args)
+
+        if self._config.get('qmn_aware_training'):
+            self._enable_qmn_aware_training(self.model)
+
         return self.model
+
+    def _share_activation_scales(self, model: nn.Module, model_args: tuple) -> list:
+        """Layers that read the same tensor share one input quantizer (``share_activation_scales``)."""
+        qtype = ModelQuantize.validate_quantization_type(self._config.get('quantization_type', {}))
+        layer_cfg = self._config.get('layer_quant_config', {})
+        return share_activation_scales(model, model_args, qtype, layer_cfg)
+
+    def _enable_qmn_aware_training(self, model: nn.Module) -> int:
+        """Train the QMN quantizers of ``model`` with power-of-two scales (``qmn_aware_training``)."""
+        qtype = ModelQuantize.validate_quantization_type(self._config.get('quantization_type', {}))
+        layer_cfg = self._config.get('layer_quant_config', {})
+        count = enable_pow2_training(model, qtype, layer_cfg)
+        if count:
+            logger.info(f"QMN-aware training: {count} quantizer(s) use power-of-two scales in the forward pass")
+        else:
+            logger.warning("qmn_aware_training is set but no quantizer has quantization_type = qmn; "
+                           "nothing changed")
+        return count
 
     def ptq_export(
         self,
@@ -1760,7 +1821,8 @@ class ModelAdapter(nn.Module):
     def apply_qmn(self, model: Optional[nn.Module] = None,
                   model_args: Optional[tuple] = None,
                   mean: Optional[List[float]] = None,
-                  std: Optional[List[float]] = None) -> List[dict]:
+                  std: Optional[List[float]] = None,
+                  reconstruction: Optional[dict] = None) -> List[dict]:
         """
         Round the scales of every QMN layer to powers of two, in place.
 
@@ -1772,17 +1834,25 @@ class ModelAdapter(nn.Module):
           1. weights of layers with ``weights: qmn`` (needs one forward pass on ``model_args``);
           2. activations of layers with ``activations: qmn``: one pass over the export calibration
              data (``calib_path``), preprocessed exactly like ONNX calibration (``data_source``,
-             ``mean``/``std``, ``export_img_size``). The weights are already rounded at this point.
+             ``mean``/``std``, ``export_img_size``). The weights are already rounded at this point;
+          3. optionally, layer-wise AdaRound / AdaQuant reconstruction against the model before
+             rounding (``reconstruction``), which adapts the weights to the power-of-two scales.
 
         Args:
             model: Quantized model (defaults to the adapter's model).
             model_args: Inputs for the forward pass that captures the weights seen by each
                 quantizer; inferred from ``img_size`` if omitted.
             mean / std: Image normalization, the same values passed to ``export()``.
+            reconstruction: ``qmn_reconstruction`` settings (``method``: ``adaround`` or
+                ``adaquant``, ``iters``, ...; see ``neutrino.primitives.quantization.qmn_reconstruction``).
+                Defaults to the ``qmn_reconstruction`` entry of the configuration. It needs
+                ``calib_path`` and, to have the unrounded model as teacher, must be given on the
+                first ``apply_qmn`` call of the model.
 
         Returns:
             One record per rounded quantizer (``kind`` = ``weight`` or ``activation``: old/new
-            scale, Qm.n format). The same list object is returned by later calls.
+            scale, Qm.n format). The same list object is returned by later calls. The
+            per-layer reconstruction report is kept in ``model._neutrino_qmn_reconstruction``.
         """
         if model is None:
             model = self.model
@@ -1799,13 +1869,24 @@ class ModelAdapter(nn.Module):
         records = model._neutrino_qmn_records
         weights_done = getattr(model, '_neutrino_qmn_weights_applied', False)
         activations_done = getattr(model, '_neutrino_qmn_activations_applied', False)
+        rec_config = reconstruction if reconstruction is not None else self._config.get('qmn_reconstruction')
+        if rec_config:
+            rec_config = validate_reconstruction_config(rec_config)
         if (weights_done or not want_weights) and (activations_done or not want_activations):
+            if reconstruction and getattr(model, '_neutrino_qmn_reconstruction', None) is None:
+                raise ValueError("QMN reconstruction needs the model before rounding as teacher; "
+                                 "pass it on the first apply_qmn call")
             logger.info("QMN scales already applied to this model; skipping")
             return records
 
+        batches = None
         if want_activations and not activations_done:
             # Fail before touching the model: activations cannot be rounded without data.
             batches = self._load_qmn_calibration_batches(model, mean, std)
+        elif rec_config:
+            batches = self._load_qmn_calibration_batches(model, mean, std, purpose='qmn_reconstruction')
+        # The unrounded model is the target that reconstruction tries to reproduce.
+        teacher = deepcopy(model) if rec_config else None
         if want_weights and not weights_done:
             if model_args is None:
                 device = next(model.parameters()).device
@@ -1813,10 +1894,14 @@ class ModelAdapter(nn.Module):
             records.extend(apply_qmn_to_model(model, qtype, layer_cfg, model_args))
         if want_activations and not activations_done:
             records.extend(apply_qmn_activations(model, qtype, layer_cfg, batches))
+        if teacher is not None:
+            model._neutrino_qmn_reconstruction = reconstruct_qmn(model, teacher, batches, rec_config, records)
+            del teacher
         model._neutrino_qmn_applied = True
         return records
 
-    def _load_qmn_calibration_batches(self, model: nn.Module, mean=None, std=None) -> List[torch.Tensor]:
+    def _load_qmn_calibration_batches(self, model: nn.Module, mean=None, std=None,
+                                      purpose: str = 'quantization_type.activations = qmn') -> List[torch.Tensor]:
         """
         Calibration inputs for the PyTorch QMN activation pass, as tensors on the model's device.
 
@@ -1827,7 +1912,7 @@ class ModelAdapter(nn.Module):
         """
         calib_path = self._config.get('calib_path')
         if not calib_path or not os.path.isdir(calib_path):
-            raise ValueError(f"quantization_type.activations = qmn needs calibration data, but calib_path "
+            raise ValueError(f"{purpose} needs calibration data, but calib_path "
                              f"{calib_path!r} is not a folder")
         size = int(self._config.get('export_img_size', self._config.get('img_size', 224)))
         try:
@@ -1835,10 +1920,10 @@ class ModelAdapter(nn.Module):
                                                data_source=self._config.get('data_source', 'coco'),
                                                mean=mean, std=std)
         except (FileNotFoundError, ValueError) as e:
-            raise ValueError(f"quantization_type.activations = qmn needs calibration data in "
+            raise ValueError(f"{purpose} needs calibration data in "
                              f"calib_path {calib_path!r}: {e}") from e
         if not samples:
-            raise ValueError(f"quantization_type.activations = qmn: no calibration samples in {calib_path!r}")
+            raise ValueError(f"{purpose}: no calibration samples in {calib_path!r}")
         device = next(model.parameters()).device
         return [torch.from_numpy(sample).to(device) for sample in samples]
 
@@ -1867,6 +1952,12 @@ class ModelAdapter(nn.Module):
             calib_path = self._config.get('calib_path')
             if not calib_path or not os.path.isdir(calib_path):
                 raise ValueError(f"quantization_type.activations = qmn needs calibration data, but "
+                                 f"calib_path {calib_path!r} is not a folder")
+        if self._config.get('qmn_reconstruction'):
+            validate_reconstruction_config(self._config['qmn_reconstruction'])
+            calib_path = self._config.get('calib_path')
+            if not calib_path or not os.path.isdir(calib_path):
+                raise ValueError(f"qmn_reconstruction needs calibration data, but "
                                  f"calib_path {calib_path!r} is not a folder")
         return True
 

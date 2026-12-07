@@ -76,6 +76,100 @@ adapter.export(output_path="exports/model_qmn.onnx",
 Pass the same `mean` and `std` to `apply_qmn()` and `export()`: activation rounding uses the same
 preprocessing as ONNX calibration.
 
+## Share one scale between layers that read the same tensor
+
+A quantized layer owns its input quantizer, so a tensor read by several layers (for example the
+feature map that feeds both the box and the class branch of a detection head) gets one learned scale
+per reader. The exported graph quantizes a tensor only once, so the export keeps one scale and warns
+that the other readers "will see differently rounded inputs". `share_activation_scales: true` removes
+the mismatch during QAT:
+
+```yaml
+share_activation_scales: true
+```
+
+- `quantize()` runs one probe forward pass in eval mode (no scale, BatchNorm statistic or training
+  flag changes) and finds the layers whose input quantizers receive the very same tensor.
+- Those layers use one input quantizer module: one learned scale, and the gradients of all readers add
+  up. Layers are only tied when bit width, sign and the `activations` quantization type agree.
+- From a checkpoint trained without sharing, the largest learned scale of a group is kept (no extra
+  clipping). The shared scale is also rounded once by `apply_qmn()`.
+- Tensors shared through Split / Concat / reshape chains are decided by the export (see the QMN
+  activations section) and are not covered; this option ties direct readers of one tensor.
+- Set it for training and for the export. A checkpoint's own `qat_config` wins over the YAML on load.
+
+## Train with power-of-two scales (QMN-aware training)
+
+Rounding after QAT leaves the weights and the other scales trained for free scales. With
+`qmn_aware_training: true`, QAT itself uses the constraint:
+
+```yaml
+qmn_aware_training: true
+quantization_type:
+  weights: qmn
+  activations: qmn
+```
+
+- Every quantizer that `apply_qmn()` would round (weight quantizers of `weights: qmn` layers,
+  activation quantizers of `activations: qmn` layers) uses its learned scale `s` rounded to the
+  nearest power of two in the forward pass, `2 ** round(log2 s)`. The gradient goes straight through
+  the rounding (to `s`, scaled by `s_pow2 / s`), so the weights adapt to the constraint while `s` keeps
+  learning.
+- The learned `s` itself is not rounded, so checkpoints are interchangeable with free-scale QAT: you
+  can start from a free-scale QAT checkpoint (`qat_checkpoint`) and fine-tune, or train from the float
+  model.
+- Validation during training already shows the power-of-two accuracy.
+- `apply_qmn()` rounds these quantizers with `nearest`, whatever `qmn_rounding` says, which gives
+  exactly the scales trained with: the model output is unchanged by `apply_qmn()`. `qmn_rounding`
+  still applies to the tensors that have no learned scale (the ONNX-side calibration).
+- `qmn_reconstruction` has nothing to recover after this training (teacher and student are
+  identical), so leave it out.
+- The flag is read by `quantize()`, so set it in the configuration used for training and for the
+  export.
+
+## Recover accuracy with AdaRound or AdaQuant
+
+Rounding scales to powers of two without touching the weights can cost accuracy, especially with
+per-tensor 8-bit weights. `qmn_reconstruction` adds a layer-wise pass to `apply_qmn()` that adapts
+the weights (and optionally the scales) to the power-of-two grid on the calibration data:
+
+```yaml
+calib_path: calib_images/        # required; more images (256-1024) reduce overfitting
+qmn_reconstruction:
+  method: adaround               # adaround or adaquant
+  iters: 2000                    # steps per layer
+  batch_size: 32
+  # lr: 0.01                     # adaround: rounding variables; adaquant: weight steps per iteration
+  # search_scales: false         # try +-1 power of two per QMN scale (default: true for adaquant)
+  # skip_layers: ['model\.22']   # regexes of layers to leave untouched
+  # device: auto                 # auto = cuda when available
+```
+
+The model before rounding (free QAT scales) is the *teacher*; the rounded model is the *student*.
+Layers are processed in execution order, and each student layer is optimized to reproduce the output
+of the teacher layer, fed with the student's own input, so later layers correct earlier errors.
+
+| Method | What is learned | Scales |
+|--------|-----------------|--------|
+| `adaround` | per weight, round up or down on the fixed grid (rectified sigmoid, annealed 0/1 regularizer) | unchanged |
+| `adaquant` | continuous corrections of the weights and the bias, through the straight-through quantizer | with `search_scales`, each QMN scale may move by one power of two when that lowers the layer error |
+
+- Weights are optimized as the quantizer sees them (the BatchNorm-folded weight for fused Conv+BN
+  layers) and written back into the layer, so the forward pass, the export and the export checks do not
+  change. Power-of-two scales and zero points stay valid.
+- A layer whose output error did not decrease is restored (`revert_if_worse`).
+- The reconstruction runs on the first `apply_qmn()` call of a model, because it needs the unrounded
+  model as teacher; `export()` runs it when `qmn_reconstruction` is in the configuration. The
+  per-layer report (`error_before`, `error_after`, `reverted`, share of re-rounded weights,
+  changed scales) is in `model._neutrino_qmn_reconstruction`.
+- Conv, Conv+BN and Linear layers are reconstructed; RNN and attention layers keep their rounded
+  weights.
+
+```python
+records = adapter.apply_qmn(model, mean=..., std=...,
+                            reconstruction={'method': 'adaquant', 'iters': 1000})
+```
+
 ## Rounding modes
 
 `qmn_rounding` chooses the power of two from a trained scale `s`:
