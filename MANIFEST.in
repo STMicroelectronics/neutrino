@@ -1,0 +1,11 @@
+include README.md
+include LICENSE
+include LICENSE.md
+recursive-include neutrino *.py
+
+# Exclude compiled/binary files from source distributions
+global-exclude *.so
+global-exclude *.pyd
+global-exclude *.pyc
+global-exclude *.pyo
+global-exclude __pycache__

@@ -1,0 +1,307 @@
+[MASTER]
+# Directories to ignore
+ignore=tests,docs,build,dist,cython_temp,venv,.venv,examples
+
+# File patterns to ignore
+ignore-patterns=.*\.c$,.*\.so$,.*\.pyx$,.*\.pxd$
+
+# Add current directory to path
+init-hook='import sys; import os; sys.path.insert(0, os.path.abspath("."))'
+
+# Use multiple processes to speed up analysis
+jobs=0
+
+# Pickle collected data for later comparisons
+persistent=yes
+
+# Minimum Python version
+py-version=3.10
+
+# Load plugins
+load-plugins=
+    pylint.extensions.docparams,
+    pylint.extensions.mccabe,
+
+[MESSAGES CONTROL]
+# Disable specific checks
+disable=
+    # Documentation (enable later when adding docstrings)
+    C0114,  # missing-module-docstring
+    C0115,  # missing-class-docstring
+    C0116,  # missing-function-docstring
+    W0105,  # pointless-string-statement (docstrings in wrong place)
+    W9015,  # missing-param-doc
+    W9016,  # missing-type-doc
+    
+    # Code style preferences
+    R0903,  # too-few-public-methods
+    R0801,  # duplicate-code (handled by other tools)
+    R0913,  # too-many-arguments
+    R0914,  # too-many-locals
+    R0902,  # too-many-instance-attributes
+    R0915,  # too-many-statements
+    R0904,  # too-many-public-methods
+    R0912,  # too-many-branches
+    R0911,  # too-many-return-statements
+    R1260,  # too-complex (McCabe)
+    R1702,  # too-many-nested-blocks
+    R1705,  # no-else-return
+    R1735,  # use-dict-literal
+    R0402,  # consider-using-from-import
+    
+    # String formatting preferences
+    C0209,  # consider-using-f-string
+    W1203,  # logging-fstring-interpolation
+    W1201,  # logging-not-lazy
+    W1202,  # logging-format-interpolation
+    W1309,  # f-string-without-interpolation
+    E1205,  # logging-too-many-args
+    
+    # Whitespace and formatting (fix later with autopep8)
+    C0303,  # trailing-whitespace
+    C0304,  # missing-final-newline
+    C0321,  # multiple-statements
+    C0325,  # superfluous-parens
+    C0328,  # unexpected-line-ending-format (CRLF)
+    C0411,  # wrong-import-order
+    
+    # Naming conventions (intentional naming)
+    C0103,  # invalid-name
+    
+    # Other preferences
+    W0511,  # fixme/todo comments
+    W0212,  # protected-access (often necessary for PyTorch internals)
+    W0221,  # arguments-differ (common in PyTorch subclasses)
+    W0223,  # abstract-method (common in PyTorch)
+    W0231,  # super-init-not-called (sometimes intentional)
+    W0237,  # arguments-renamed
+    W0613,  # unused-argument (common in callbacks/hooks)
+    W0622,  # redefined-builtin (e.g., 'type', 'input')
+    W0640,  # cell-var-from-loop
+    W0718,  # broad-exception-caught
+    W0107,  # unnecessary-pass
+    W0201,  # attribute-defined-outside-init
+    W0246,  # useless-parent-delegation
+    W0611,  # unused-import
+    W0612,  # unused-variable
+    W0621,  # redefined-outer-name
+    W0707,  # raise-missing-from
+    W1514,  # unspecified-encoding
+    
+    # Import related
+    C0415,  # import-outside-toplevel (sometimes necessary)
+    E0401,  # import-error (handled by type checkers)
+    
+    # Pylint bugs / false positives
+    E1101,  # no-member (false positives with torch, numpy)
+    E1102,  # not-callable (false positives)
+    
+    # New pylint checks that are too strict
+    C0301,  # line-too-long (handled by max-line-length)
+    C3001,  # unnecessary-lambda-assignment
+    W3101,  # missing-timeout
+    
+    # Positional arguments (Python 3.8+)
+    R0917,  # too-many-positional-arguments
+    E0401,  # import-error
+    R0801,  # duplicate-code
+    R0902,  # too-many-instance-attributes
+    R0912,  # too-many-branches
+    R0915,  # too-many-statements
+    R0911,  # too-many-return-statements
+    C0302   # too-many-lines-in-module
+
+# Enable specific useful checks (keeping only critical ones)
+enable=
+    E0602,  # undefined-variable
+    E0603,  # undefined-all-variable
+
+[FORMAT]
+# Maximum line length
+max-line-length=120
+
+# Maximum number of characters on a single line
+max-module-lines=2000
+
+# String used as indentation unit
+indent-string='    '
+
+# Number of spaces of indent required inside a hanging or continued line
+indent-after-paren=4
+
+# Expected format of line ending
+expected-line-ending-format=LF
+
+[BASIC]
+# Good variable names that should always be accepted
+good-names=
+    i,j,k,n,m,x,y,z,
+    w,h,c,
+    f,g,
+    fn,
+    id,
+    lr,
+    op,
+    db,
+    ex,
+    _,
+    T,
+    
+# Bad variable names that should always be rejected
+bad-names=
+    foo,
+    bar,
+    baz,
+
+# Naming style for arguments
+argument-naming-style=snake_case
+
+# Naming style for attributes
+attr-naming-style=snake_case
+
+# Naming style for classes
+class-naming-style=PascalCase
+
+# Naming style for constants
+const-naming-style=UPPER_CASE
+
+# Naming style for functions
+function-naming-style=snake_case
+
+# Naming style for methods
+method-naming-style=snake_case
+
+# Naming style for modules
+module-naming-style=snake_case
+
+# Naming style for variables
+variable-naming-style=snake_case
+
+# Regular expression for valid argument names (allow single letters for math)
+argument-rgx=[a-z_][a-z0-9_]{0,30}$
+
+# Regular expression for valid variable names
+variable-rgx=[a-z_][a-z0-9_]{0,30}$
+
+[REPORTS]
+# Generate reports
+reports=yes
+
+# Output format
+output-format=colorized
+
+# Evaluation score
+score=yes
+
+[TYPECHECK]
+# List of modules that can be imported but have no type stubs
+ignored-modules=
+    torch,
+    torch.nn,
+    torch.nn.functional,
+    torch.optim,
+    torch.utils,
+    torch.utils.data,
+    torchvision,
+    onnx,
+    onnxruntime,
+    numpy,
+    scipy,
+    cv2,
+    PIL,
+    matplotlib,
+    timm,
+    ultralytics,
+
+# List of classes that can have dynamic members
+generated-members=
+    numpy.*,
+    torch.*,
+
+# List of decorators that produce context managers
+contextmanager-decorators=
+    contextlib.contextmanager,
+    contextmanager,
+
+[LOGGING]
+# Allow lazy formatting in logging
+logging-modules=logging
+
+# Format style used by logging
+logging-format-style=new
+
+[SIMILARITIES]
+# Minimum lines of similarity
+min-similarity-lines=10
+
+# Ignore comments when computing similarities
+ignore-comments=yes
+
+# Ignore docstrings when computing similarities
+ignore-docstrings=yes
+
+# Ignore imports when computing similarities
+ignore-imports=yes
+
+[DESIGN]
+# Maximum number of arguments for function / method
+max-args=10
+
+# Maximum number of attributes for a class
+max-attributes=20
+
+# Maximum number of boolean expressions in an if statement
+max-bool-expr=5
+
+# Maximum number of branch for function / method body
+max-branches=15
+
+# Maximum number of locals for function / method body
+max-locals=20
+
+# Maximum number of parents for a class
+max-parents=10
+
+# Maximum number of public methods for a class
+max-public-methods=25
+
+# Maximum number of return / yield for function / method body
+max-returns=10
+
+# Maximum number of statements in function / method body
+max-statements=60
+
+# Minimum number of public methods for a class
+min-public-methods=0
+
+[CLASSES]
+# List of method names used to declare (i.e. assign) instance attributes
+defining-attr-methods=
+    __init__,
+    __new__,
+    setUp,
+    __post_init__,
+
+# List of valid names for the first argument in a class method
+valid-classmethod-first-arg=cls
+
+# List of valid names for the first argument in a metaclass class method
+valid-metaclass-classmethod-first-arg=mcs
+
+[IMPORTS]
+# Deprecated modules which should not be used
+deprecated-modules=
+    optparse,
+    tkinter.tix,
+
+# Allow wildcard imports from specific modules
+allow-wildcard-with-all=no
+
+# Analyse import fallback blocks
+analyse-fallback-blocks=no
+
+[EXCEPTIONS]
+# Exceptions that will emit a warning when caught
+overgeneral-exceptions=
+    builtins.BaseException,
+    builtins.Exception,

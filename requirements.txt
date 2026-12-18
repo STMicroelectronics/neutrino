@@ -1,0 +1,7 @@
+ordered_set
+pydantic
+easydict==1.13
+pyyaml==6.0.3
+onnx==1.22.0
+onnxruntime==1.20.1
+cython

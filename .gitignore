@@ -1,0 +1,253 @@
+# ==============================================================================
+# Python
+# ==============================================================================
+# Byte-compiled / optimized / DLL files
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*$py.class
+
+# C extensions
+*.so
+*.c
+*.pyd
+
+# Distribution / packaging
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# PyInstaller
+*.manifest
+*.spec
+
+# Installer logs
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Unit test / coverage reports
+htmlcov/
+.tox/
+.nox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+.hypothesis/
+.pytest_cache/
+pytest_cache/
+
+# Translations
+*.mo
+*.pot
+
+# ==============================================================================
+# Cython
+# ==============================================================================
+cython_temp/
+*.html
+# Don't ignore .pyx and .pxd files - they are source code
+# *.pyx
+# *.pxd
+
+# ==============================================================================
+# Virtual Environments
+# ==============================================================================
+.env
+.venv
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+.python-version
+Pipfile.lock
+
+# ==============================================================================
+# IDEs and Editors
+# ==============================================================================
+# VSCode
+.vscode/
+*.code-workspace
+
+# PyCharm / JetBrains
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# Sublime Text
+*.sublime-project
+*.sublime-workspace
+
+# Vim
+*.swp
+*.swo
+*~
+.vim/
+
+# Emacs
+*~
+\#*\#
+.\#*
+
+# Spyder
+.spyderproject
+.spyproject
+
+# Jupyter Notebook
+.ipynb_checkpoints/
+*.ipynb_checkpoints
+
+# ==============================================================================
+# Operating System
+# ==============================================================================
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+
+# Windows
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
+*.lnk
+Desktop.ini
+
+# Linux
+*~
+
+# ==============================================================================
+# Project Specific
+# ==============================================================================
+# Logs
+logs/
+*.log
+log.txt
+
+# Output directories
+export_outputs/
+ptq_outputs/
+qat_outputs/
+outputs/
+results/
+checkpoints/
+runs/
+
+# ONNX files (generated, not source)
+*.onnx
+!examples/**/*.onnx
+
+# Model weights
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.bin
+!examples/**/*.pt
+
+# Mapping files (generated)
+onnx_mappings/
+**/onnx_map_from_modules.json
+**/onnx_bitwidths.json
+
+# Calibration data
+calib_images/
+calibration/
+
+# Datasets (should not be in repo)
+data/
+datasets/
+imagenet/
+coco/
+voc/
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+*.temp
+*.bak
+
+# ==============================================================================
+# Documentation
+# ==============================================================================
+docs/_build/
+docs/api/
+site/
+
+# ==============================================================================
+# Secrets and Credentials
+# ==============================================================================
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets.yaml
+secrets.json
+credentials.json
+
+# ==============================================================================
+# Misc
+# ==============================================================================
+# Profiling
+*.prof
+*.lprof
+
+# Benchmarks
+benchmarks/results/
+
+# Archives
+*.zip
+*.tar
+*.tar.gz
+*.rar
+*.7z
+
+# Large files
+*.hdf5
+*.h5
+*.pkl
+*.pickle
+
+# Jupyter
+.ipynb_checkpoints
+
+# MyPy
+.mypy_cache/
+.dmypy.json
+dmypy.json
+
+# Ruff
+.ruff_cache/
+
+# Pre-commit
+.pre-commit-cache/
+
+# experimental files
+experiment*.py
+check_io.py
+.yolo_eval_subsets/

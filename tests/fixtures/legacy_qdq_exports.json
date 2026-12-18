@@ -1,0 +1,485 @@
+{
+  "onnx": "1.16.1",
+  "ort": "1.20.1",
+  "device": "CPU",
+  "cases": {
+    "W4A8-ptq-static": {
+      "ir": 8,
+      "opsets": {
+        "": 17,
+        "ai.onnx.ml": 5,
+        "ai.onnx.training": 1,
+        "ai.onnx.preview.training": 1,
+        "com.microsoft": 1,
+        "com.microsoft.experimental": 1,
+        "com.microsoft.nchwc": 1,
+        "org.pytorch.aten": 1
+      },
+      "initializers": {
+        "positive_zero_point": "INT8",
+        "positive_scale": "FLOAT",
+        "y_zero_point": "INT8",
+        "y_scale": "FLOAT",
+        "w_zero_point": "INT4",
+        "w_scale": "FLOAT",
+        "w_quantized": "INT4"
+      },
+      "inputs": {
+        "x": [
+          1,
+          1,
+          4
+        ]
+      },
+      "outputs": {
+        "y": [
+          1,
+          1,
+          4
+        ]
+      },
+      "hazards": [],
+      "values": [
+        [
+          [
+            [
+              0.0,
+              0.029527559876441956,
+              0.10334645956754684,
+              0.0
+            ]
+          ]
+        ]
+      ]
+    },
+    "W4A8-ptq-dynamic": {
+      "ir": 8,
+      "opsets": {
+        "": 17,
+        "ai.onnx.ml": 5,
+        "ai.onnx.training": 1,
+        "ai.onnx.preview.training": 1,
+        "com.microsoft": 1,
+        "com.microsoft.experimental": 1,
+        "com.microsoft.nchwc": 1,
+        "org.pytorch.aten": 1
+      },
+      "initializers": {
+        "positive_zero_point": "INT8",
+        "positive_scale": "FLOAT",
+        "y_zero_point": "INT8",
+        "y_scale": "FLOAT",
+        "w_zero_point": "INT4",
+        "w_scale": "FLOAT",
+        "w_quantized": "INT4"
+      },
+      "inputs": {
+        "x": [
+          "batch",
+          1,
+          4
+        ]
+      },
+      "outputs": {
+        "y": [
+          "batch",
+          1,
+          4
+        ]
+      },
+      "hazards": [],
+      "values": [
+        [
+          [
+            [
+              0.0,
+              0.029527559876441956,
+              0.10334645956754684,
+              0.0
+            ]
+          ],
+          [
+            [
+              0.12795275449752808,
+              0.4183070957660675,
+              -0.0049212598241865635,
+              -0.6299212574958801
+            ]
+          ]
+        ]
+      ]
+    },
+    "W4A8-qat-static": {
+      "ir": 8,
+      "opsets": {
+        "": 17,
+        "ai.onnx.ml": 5,
+        "ai.onnx.training": 1,
+        "ai.onnx.preview.training": 1,
+        "com.microsoft": 1,
+        "com.microsoft.experimental": 1,
+        "com.microsoft.nchwc": 1,
+        "org.pytorch.aten": 1
+      },
+      "initializers": {
+        "positive_zero_point": "INT8",
+        "positive_scale": "FLOAT",
+        "y_zero_point": "INT8",
+        "y_scale": "FLOAT",
+        "w_zero_point": "INT4",
+        "w_scale": "FLOAT",
+        "w_quantized": "INT4"
+      },
+      "inputs": {
+        "x": [
+          1,
+          1,
+          4
+        ]
+      },
+      "outputs": {
+        "y": [
+          1,
+          1,
+          4
+        ]
+      },
+      "hazards": [],
+      "values": [
+        [
+          [
+            [
+              0.0,
+              0.029527559876441956,
+              0.10826771706342697,
+              0.014763779938220978
+            ]
+          ]
+        ]
+      ]
+    },
+    "W4A8-qat-dynamic": {
+      "ir": 8,
+      "opsets": {
+        "": 17,
+        "ai.onnx.ml": 5,
+        "ai.onnx.training": 1,
+        "ai.onnx.preview.training": 1,
+        "com.microsoft": 1,
+        "com.microsoft.experimental": 1,
+        "com.microsoft.nchwc": 1,
+        "org.pytorch.aten": 1
+      },
+      "initializers": {
+        "positive_zero_point": "INT8",
+        "positive_scale": "FLOAT",
+        "y_zero_point": "INT8",
+        "y_scale": "FLOAT",
+        "w_zero_point": "INT4",
+        "w_scale": "FLOAT",
+        "w_quantized": "INT4"
+      },
+      "inputs": {
+        "x": [
+          "batch",
+          1,
+          4
+        ]
+      },
+      "outputs": {
+        "y": [
+          "batch",
+          1,
+          4
+        ]
+      },
+      "hazards": [],
+      "values": [
+        [
+          [
+            [
+              0.0,
+              0.029527559876441956,
+              0.10826771706342697,
+              0.014763779938220978
+            ]
+          ],
+          [
+            [
+              0.12303149700164795,
+              0.437992125749588,
+              0.06397637724876404,
+              -0.625
+            ]
+          ]
+        ]
+      ]
+    },
+    "W8A8-ptq-static": {
+      "ir": 8,
+      "opsets": {
+        "": 17,
+        "ai.onnx.ml": 5,
+        "ai.onnx.training": 1,
+        "ai.onnx.preview.training": 1,
+        "com.microsoft": 1,
+        "com.microsoft.experimental": 1,
+        "com.microsoft.nchwc": 1,
+        "org.pytorch.aten": 1
+      },
+      "initializers": {
+        "positive_zero_point": "INT8",
+        "positive_scale": "FLOAT",
+        "y_zero_point": "INT8",
+        "y_scale": "FLOAT",
+        "w_zero_point": "INT8",
+        "w_scale": "FLOAT",
+        "w_quantized": "INT8"
+      },
+      "inputs": {
+        "x": [
+          1,
+          1,
+          4
+        ]
+      },
+      "outputs": {
+        "y": [
+          1,
+          1,
+          4
+        ]
+      },
+      "hazards": [],
+      "values": [
+        [
+          [
+            [
+              0.0,
+              0.029527559876441956,
+              0.10826771706342697,
+              0.014763779938220978
+            ]
+          ]
+        ]
+      ]
+    },
+    "W8A8-ptq-dynamic": {
+      "ir": 8,
+      "opsets": {
+        "": 17,
+        "ai.onnx.ml": 5,
+        "ai.onnx.training": 1,
+        "ai.onnx.preview.training": 1,
+        "com.microsoft": 1,
+        "com.microsoft.experimental": 1,
+        "com.microsoft.nchwc": 1,
+        "org.pytorch.aten": 1
+      },
+      "initializers": {
+        "positive_zero_point": "INT8",
+        "positive_scale": "FLOAT",
+        "y_zero_point": "INT8",
+        "y_scale": "FLOAT",
+        "w_zero_point": "INT8",
+        "w_scale": "FLOAT",
+        "w_quantized": "INT8"
+      },
+      "inputs": {
+        "x": [
+          "batch",
+          1,
+          4
+        ]
+      },
+      "outputs": {
+        "y": [
+          "batch",
+          1,
+          4
+        ]
+      },
+      "hazards": [],
+      "values": [
+        [
+          [
+            [
+              0.0,
+              0.029527559876441956,
+              0.10826771706342697,
+              0.014763779938220978
+            ]
+          ],
+          [
+            [
+              0.12795275449752808,
+              0.437992125749588,
+              0.05905511975288391,
+              -0.625
+            ]
+          ]
+        ]
+      ]
+    },
+    "W8A8-qat-static": {
+      "ir": 8,
+      "opsets": {
+        "": 17,
+        "ai.onnx.ml": 5,
+        "ai.onnx.training": 1,
+        "ai.onnx.preview.training": 1,
+        "com.microsoft": 1,
+        "com.microsoft.experimental": 1,
+        "com.microsoft.nchwc": 1,
+        "org.pytorch.aten": 1
+      },
+      "initializers": {
+        "positive_zero_point": "INT8",
+        "positive_scale": "FLOAT",
+        "y_zero_point": "INT8",
+        "y_scale": "FLOAT",
+        "w_zero_point": "INT8",
+        "w_scale": "FLOAT",
+        "w_quantized": "INT8"
+      },
+      "inputs": {
+        "x": [
+          1,
+          1,
+          4
+        ]
+      },
+      "outputs": {
+        "y": [
+          1,
+          1,
+          4
+        ]
+      },
+      "hazards": [],
+      "values": [
+        [
+          [
+            [
+              0.0,
+              0.029527559876441956,
+              0.10826771706342697,
+              0.014763779938220978
+            ]
+          ]
+        ]
+      ]
+    },
+    "W8A8-qat-dynamic": {
+      "ir": 8,
+      "opsets": {
+        "": 17,
+        "ai.onnx.ml": 5,
+        "ai.onnx.training": 1,
+        "ai.onnx.preview.training": 1,
+        "com.microsoft": 1,
+        "com.microsoft.experimental": 1,
+        "com.microsoft.nchwc": 1,
+        "org.pytorch.aten": 1
+      },
+      "initializers": {
+        "positive_zero_point": "INT8",
+        "positive_scale": "FLOAT",
+        "y_zero_point": "INT8",
+        "y_scale": "FLOAT",
+        "w_zero_point": "INT8",
+        "w_scale": "FLOAT",
+        "w_quantized": "INT8"
+      },
+      "inputs": {
+        "x": [
+          "batch",
+          1,
+          4
+        ]
+      },
+      "outputs": {
+        "y": [
+          "batch",
+          1,
+          4
+        ]
+      },
+      "hazards": [],
+      "values": [
+        [
+          [
+            [
+              0.0,
+              0.029527559876441956,
+              0.10826771706342697,
+              0.014763779938220978
+            ]
+          ],
+          [
+            [
+              0.12303149700164795,
+              0.437992125749588,
+              0.06397637724876404,
+              -0.625
+            ]
+          ]
+        ]
+      ]
+    },
+    "W4A4-ptq-static": {
+      "ir": 8,
+      "opsets": {
+        "": 17,
+        "ai.onnx.ml": 5,
+        "ai.onnx.training": 1,
+        "ai.onnx.preview.training": 1,
+        "com.microsoft": 1,
+        "com.microsoft.experimental": 1,
+        "com.microsoft.nchwc": 1,
+        "org.pytorch.aten": 1
+      },
+      "initializers": {
+        "positive_zero_point": "INT4",
+        "positive_scale": "FLOAT",
+        "y_zero_point": "INT4",
+        "y_scale": "FLOAT",
+        "w_zero_point": "INT4",
+        "w_scale": "FLOAT",
+        "w_quantized": "INT4"
+      },
+      "inputs": {
+        "x": [
+          1,
+          1,
+          4
+        ]
+      },
+      "outputs": {
+        "y": [
+          1,
+          1,
+          4
+        ]
+      },
+      "hazards": [
+        [
+          "Relu",
+          "relu"
+        ]
+      ],
+      "values": [
+        [
+          [
+            [
+              0.0,
+              0.0,
+              0.0833333358168602,
+              0.0
+            ]
+          ]
+        ]
+      ]
+    }
+  }
+}
